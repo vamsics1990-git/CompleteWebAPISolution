@@ -1,0 +1,129 @@
+﻿@page "/products"
+@using MyBlazorUI.Services
+@using SharedDTOs
+@using MyBlazorUI
+<Component />@using System.Linq
+@inject ProductService ProductService
+@using Microsoft.AspNetCore.SignalR.Client
+@implements IAsyncDisposable
+
+<h3>Products</h3>
+
+<input placeholder="Product Name" @bind="newProduct.Name" />
+<input placeholder="Price" type="number" @bind="newProduct.Price" />
+
+<button @onclick="SaveProduct">
+    @(editingProduct == null ? "Add Product" : "Update Product")
+</button>
+
+<table class="table">
+    <thead>
+        <tr>
+            <th>Id</th>
+            <th>Name</th>
+            <th>Price</th>
+            <th>Actions</th>
+        </tr>
+    </thead>
+
+    <tbody>
+        @foreach (var product in products)
+        {
+            <tr>
+                <td>@product.Id</td>
+                <td>@product.Name</td>
+                <td>₹@product.Price</td>
+                <td>
+                    <button @onclick="() => EditProduct(product)">Edit</button>
+                    <button @onclick="() => DeleteProduct(product.Id)">Delete</button>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+
+    private List<ProductResponseDTO> products = new();
+
+    private HubConnection? hubConnection;
+
+    private CreateProductDTO newProduct = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        products = await ProductService.GetProducts();
+
+        hubConnection = new HubConnectionBuilder()
+        .WithUrl("https://localhost:54109/producthub")
+        .WithAutomaticReconnect()
+        .Build();
+
+        hubConnection.On("ProductChanged", async () =>
+        {
+            products = await ProductService.GetProducts();
+            await InvokeAsync(StateHasChanged);
+        });
+
+        await hubConnection.StartAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (hubConnection is not null)
+        {
+            await hubConnection.DisposeAsync();
+        }
+    }
+
+    async Task AddProduct()
+    {
+        var created = await ProductService.CreateProduct(newProduct);
+        products.Add(created);
+
+        newProduct = new CreateProductDTO();
+    }
+
+    ProductResponseDTO editingProduct;
+
+    void EditProduct(ProductResponseDTO product)
+    {
+        editingProduct = product;
+
+        newProduct.Name = product.Name;
+        newProduct.Price = product.Price;
+    }
+
+    async Task DeleteProduct(int id)
+    {
+        await ProductService.DeleteProduct(id);
+
+        var productToRemove = products.FirstOrDefault(p => p.Id == id);
+
+        if (productToRemove != null)
+        {
+            products.Remove(productToRemove);
+        }
+    }
+
+    async Task SaveProduct()
+    {
+        if (editingProduct == null)
+        {
+            var created = await ProductService.CreateProduct(newProduct);
+            products.Add(created);
+        }
+        else
+        {
+            var updated = await ProductService.UpdateProduct(editingProduct.Id, newProduct);
+
+            var index = products.FindIndex(p => p.Id == editingProduct.Id);
+            products[index] = updated;
+
+            editingProduct = null;
+        }
+
+        newProduct = new CreateProductDTO();
+    }
+
+}
